@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>GAP Map Camera</title>
+<meta name="claude:search" content="GAP Map Camera: cámara web con georreferencia tipo GPS Map Camera. Toma fotos y graba video MP4 sin límite con pausa, zoom, linterna, temporizador y cuadrícula. Estampa mapa, coordenadas, altitud, fecha y una nota sobre cada captura y guarda las coordenadas dentro de la foto (EXIF) y en un JSON. Incluye zoom con pellizco, brújula, flash de captura, pantalla completa y recuerda tus ajustes.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f4f4f5;--fg:#111;--card:#fff;--ac:#16a34a;--mut:#666;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0b0b0c;--fg:#f2f2f2;--card:#18181b;--mut:#9a9aa2;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0b0b0c;--fg:#f2f2f2;--card:#18181b;--mut:#9a9aa2;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:720px;margin:0 auto;padding:10px}
+h1{font-size:17px;margin:2px 0 8px}
+.stage{position:relative;background:#000;border-radius:14px;overflow:hidden;aspect-ratio:4/3}
+canvas{width:100%;height:100%;display:block;object-fit:contain}
+.grid{position:absolute;inset:0;pointer-events:none;display:none;background:linear-gradient(90deg,transparent 33.2%,#fff6 33.3%,transparent 33.5%,transparent 66.5%,#fff6 66.6%,transparent 66.8%),linear-gradient(0deg,transparent 33.2%,#fff6 33.3%,transparent 33.5%,transparent 66.5%,#fff6 66.6%,transparent 66.8%)}
+.msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;color:#fff;padding:20px;font-size:14px;pointer-events:none}
+.rec{position:absolute;top:10px;left:10px;background:#d00;color:#fff;border-radius:99px;padding:3px 10px;font-size:12px;display:none}
+.cd{position:absolute;inset:0;display:none;align-items:center;justify-content:center;font-size:96px;color:#fff;text-shadow:0 2px 12px #000}
+.stage{touch-action:none}.fl{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .25s}.fl.on{opacity:.8;transition:none}
+.tools{position:absolute;top:8px;right:8px;display:flex;gap:6px}
+.tools button{padding:6px 9px;font-size:13px;background:#000a;color:#fff;border-color:#fff3}
+.tools button.on{background:var(--ac)}
+.row{display:flex;gap:8px;align-items:center;justify-content:center;margin:10px 0;flex-wrap:wrap}
+button,select,input[type=text]{border-radius:10px;padding:9px 12px;font-size:14px;background:var(--card);color:var(--fg);border:1px solid #8884;font-family:inherit}
+button{cursor:pointer}
+button:disabled{opacity:.5}
+button.p{background:var(--ac);color:#fff;border-color:var(--ac)}
+.shutter{width:66px;height:66px;border-radius:50%;background:#fff;border:5px solid #999;padding:0}
+.shutter.on{background:#e00;border-color:#fbb}
+.zoom{display:flex;gap:6px;align-items:center;background:var(--card);padding:6px 10px;border-radius:12px;width:100%}
+.zoom input{flex:1}.zoom button{padding:4px 8px;font-size:12px}
+.native .it .b button:nth-child(2){display:none}
+.gps{font-size:12px;color:var(--mut);text-align:center}
+.set{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;font-size:13px}
+.set label{display:flex;gap:4px;align-items:center}
+.gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:10px}
+.it{background:var(--card);border-radius:12px;padding:8px;font-size:11px;color:var(--mut)}
+.it img,.it video{width:100%;border-radius:8px;display:block;margin-bottom:6px}
+.it .b{display:flex;gap:6px;margin-top:6px}
+.it button{padding:6px 8px;font-size:12px;flex:1}
+</style>
+</head>
+<body>
+<main>
+<h1>📍 GAP Map Camera</h1>
+<div class="stage">
+  <canvas id="cv" width="1280" height="960"></canvas>
+  <div class="grid" id="grid"></div>
+  <div class="msg" id="msg">Toca el botón de captura para activar la cámara y acepta los permisos de cámara, micrófono y ubicación.</div>
+  <div class="rec" id="rec">● REC 00:00</div>
+  <div class="cd" id="cd"></div><div class="fl" id="fl"></div>
+  <div class="tools">
+    <button id="tTorch" style="display:none">🔦</button>
+    <button id="tFull">⛶</button><button id="tGrid">▦</button>
+    <button id="tTimer">⏱ 0s</button>
+    <button id="tStamp" class="on">📍</button>
+  </div>
+</div>
+<div class="gps" id="gps">GPS: sin señal</div>
+<div class="row"><div class="zoom">🔍 <button data-z="1">1×</button><button data-z="2">2×</button><button data-z="3">3×</button><button data-z="5">5×</button><input type="range" id="zm" min="1" max="5" step="0.1" value="1"><span id="zv">1.0×</span></div></div>
+<div class="row">
+  <button id="mode">FOTO</button>
+  <button class="shutter" id="shut" aria-label="Capturar"></button>
+  <button id="pause" style="display:none">⏸ Pausa</button>
+  <button id="flip">↺ Girar</button>
+</div>
+<div class="set">
+  <input type="text" id="note" placeholder="Nota / lugar (se estampa)" maxlength="60">
+  <select id="res"><option value="720">HD 720p</option><option value="1080" selected>Full HD 1080p</option><option value="2160">4K</option></select>
+  <label><input type="checkbox" id="auto" checked> Guardar al capturar</label>
+</div>
+<div class="gps" id="fmt"></div>
+<div class="gal" id="gal"></div>
+</main>
+
+<script>
+(function(){
+  var $=function(i){return document.getElementById(i)};
+  var cv=$('cv'),ctx=cv.getContext('2d'),vid=document.createElement('video');vid.playsInline=true;vid.muted=true;
+  var msg=$('msg'),gpsEl=$('gps'),recEl=$('rec'),cd=$('cd'),zm=$('zm'),zv=$('zv'),bShut=$('shut'),bMode=$('mode'),bPause=$('pause'),bFlip=$('flip'),gal=$('gal'),fmt=$('fmt');
+  var stream=null,track=null,facing='environment',mode='photo',fix=null,recorder=null,chunks=[],size=0,paused=false;
+  var accMs=0,lastT=0,recTimer=null,recGeo=null,running=false,loopOn=false,gpsOn=false,hwZoom=false,stampOn=true,timerS=0,busy=false,wake=null,downloads=null,mtype='';
+  function pad(n){return String(n).padStart(2,'0')}
+  function nowTxt(){var d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+' '+pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds())}
+  var hd=null;
+  function cardinal(a){return ['N','NE','E','SE','S','SO','O','NO'][Math.round(a/45)%8]}
+  function curHead(){return(fix&&fix.heading!=null&&!isNaN(fix.heading)&&fix.speed>0.5)?fix.heading:hd}
+  function startCompass(){
+    var h=function(e){var a=null;if(e.webkitCompassHeading!=null)a=e.webkitCompassHeading;else if(e.absolute&&e.alpha!=null)a=(360-e.alpha)%360;if(a!=null)hd=a};
+    var go=function(){window.addEventListener('deviceorientationabsolute',h,true);window.addEventListener('deviceorientation',h,true)};
+    try{if(window.DeviceOrientationEvent&&DeviceOrientationEvent.requestPermission)DeviceOrientationEvent.requestPermission().then(function(r){if(r==='granted')go()}).catch(function(){});else go()}catch(e){}
+  }
+  function geoObj(){
+    var o={fecha_hora:new Date().toISOString(),nota:$('note').value||null};
+    if(!fix)return Object.assign({latitud:null,longitud:null},o);
+    return Object.assign({latitud:fix.latitude,longitud:fix.longitude,altitud_m:fix.altitude,precision_m:fix.accuracy,rumbo:curHead(),velocidad_ms:fix.speed},o);
+  }
+  // Franja estilo GPS Map Camera: mini mapa + datos
+  function stamp(vw,vh){
+    var fs=Math.max(13,Math.round(vw/52)),H=fs*5.2,pad_=fs*.5;
+    ctx.fillStyle='rgba(0,0,0,.6)';ctx.fillRect(0,vh-H,vw,H);
+    var m=H-pad_*2,mx=pad_,my=vh-H+pad_;
+    ctx.fillStyle='#2f5d3a';ctx.fillRect(mx,my,m,m);
+    ctx.strokeStyle='rgba(255,255,255,.25)';ctx.lineWidth=1;
+    for(var i=1;i<4;i++){ctx.beginPath();ctx.moveTo(mx+m*i/4,my);ctx.lineTo(mx+m*i/4,my+m);ctx.moveTo(mx,my+m*i/4);ctx.lineTo(mx+m,my+m*i/4);ctx.stroke()}
+    ctx.fillStyle='#e11';ctx.beginPath();ctx.arc(mx+m/2,my+m/2,m*.09,0,7);ctx.fill();
+    ctx.fillStyle='#fff';ctx.font='bold '+Math.round(fs*.8)+'px sans-serif';ctx.textBaseline='top';ctx.fillText('N',mx+m-fs*.8,my+3);
+    var tx=mx+m+fs,ty=vh-H+pad_;ctx.textBaseline='top';
+    ctx.font='bold '+fs+'px sans-serif';ctx.fillText($('note').value||'GAP Map Camera',tx,ty);
+    ctx.font=fs+'px sans-serif';
+    var l=fix?['Lat '+fix.latitude.toFixed(6)+'  Lon '+fix.longitude.toFixed(6),(fix.altitude!=null?'Alt '+Math.round(fix.altitude)+' m  ':'')+'±'+Math.round(fix.accuracy)+' m'+(fix.speed?'  '+(fix.speed*3.6).toFixed(0)+' km/h':'')+(curHead()!=null?'  '+Math.round(curHead())+'° '+cardinal(curHead()):''),nowTxt()]:['Sin señal GPS',' ',nowTxt()];
+    for(var k=0;k<3;k++)ctx.fillText(l[k],tx,ty+fs*1.3*(k+1));
+  }
+  function draw(){
+    if(!running){loopOn=false;return}
+    var vw=vid.videoWidth,vh=vid.videoHeight;
+    if(vw&&vh){
+      if(cv.width!==vw||cv.height!==vh){cv.width=vw;cv.height=vh}
+      var z=hwZoom?1:parseFloat(zm.value),sw=vw/z,sh=vh/z;
+      ctx.drawImage(vid,(vw-sw)/2,(vh-sh)/2,sw,sh,0,0,vw,vh);
+      if(stampOn)stamp(vw,vh);
+    }
+    requestAnimationFrame(draw);
+  }
+  function startGPS(){
+    if(gpsOn)return;
+    if(!navigator.geolocation){gpsEl.textContent='GPS no disponible en este navegador';return}
+    gpsOn=true;startCompass();
+    navigator.geolocation.watchPosition(function(p){
+      fix=p.coords;gpsEl.textContent='GPS: '+fix.latitude.toFixed(6)+', '+fix.longitude.toFixed(6)+'  (±'+Math.round(fix.accuracy)+' m)';
+    },function(e){gpsEl.textContent='GPS: '+e.message+' (activa la ubicación)'},{enableHighAccuracy:true,maximumAge:1000,timeout:20000});
+  }
+  async function openCam(){
+    if(stream)stream.getTracks().forEach(function(t){t.stop()});
+    var h=parseInt($('res').value,10),vc={facingMode:facing,height:{ideal:h},width:{ideal:Math.round(h*16/9)}};
+    try{stream=await navigator.mediaDevices.getUserMedia({video:vc,audio:true})}
+    catch(e1){
+      try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing},audio:false});fmt.textContent='Sin micrófono: el video se grabará sin audio.'}
+      catch(e2){msg.style.display='flex';msg.textContent='No se pudo abrir la cámara: '+(e2.message||e2)+'. Si la página está embebida, ábrela en pestaña completa y acepta el permiso.';return false}
+    }
+    track=stream.getVideoTracks()[0];vid.srcObject=stream;await vid.play();
+    var caps=track.getCapabilities?track.getCapabilities():{};
+    hwZoom=!!caps.zoom;
+    if(hwZoom){zm.min=caps.zoom.min;zm.max=caps.zoom.max;zm.step=caps.zoom.step||0.1;zm.value=caps.zoom.min}else{zm.min=1;zm.max=5;zm.step=.1;zm.value=1}
+    zv.textContent=parseFloat(zm.value).toFixed(1)+'×';
+    $('tTorch').style.display=caps.torch?'':'none';$('tTorch').classList.remove('on');
+    msg.style.display='none';running=true;
+    if(!loopOn){loopOn=true;draw()}
+    try{if(navigator.wakeLock&&!wake){wake=await navigator.wakeLock.request('screen');wake.addEventListener('release',function(){wake=null})}}catch(e){}
+    return true;
+  }
+  async function ensureCam(){startGPS();if(running&&stream&&stream.active)return true;return await openCam()}
+  zm.oninput=function(){
+    var z=parseFloat(zm.value);zv.textContent=z.toFixed(1)+'×';
+    if(hwZoom&&track)track.applyConstraints({advanced:[{zoom:z}]}).catch(function(){});
+  };
+  document.querySelectorAll('[data-z]').forEach(function(b){b.onclick=function(){
+    var z=Math.min(parseFloat(zm.max),Math.max(parseFloat(zm.min),parseFloat(b.dataset.z)));zm.value=z;zm.oninput()}});
+  bFlip.onclick=async function(){
+    if(recorder){fmt.textContent=('Detén la grabación antes de girar la cámara.');return}
+    facing=facing==='environment'?'user':'environment';await openCam();
+  };
+  $('res').onchange=function(){if(running&&!recorder)openCam()};
+  bMode.onclick=function(){if(recorder)return;mode=mode==='photo'?'video':'photo';bMode.textContent=mode==='photo'?'FOTO':'VIDEO';bShut.style.borderColor=mode==='video'?'#e44':'#999'};
+  $('tGrid').onclick=function(e){var g=$('grid');var on=g.style.display!=='block';g.style.display=on?'block':'none';e.currentTarget.classList.toggle('on',on)};
+  $('tStamp').onclick=function(e){stampOn=!stampOn;e.currentTarget.classList.toggle('on',stampOn)};
+  $('tTimer').onclick=function(e){timerS=timerS===0?3:timerS===3?10:0;e.currentTarget.textContent='⏱ '+timerS+'s'};
+  $('tTorch').onclick=function(e){var on=!e.currentTarget.classList.contains('on');
+    track.applyConstraints({advanced:[{torch:on}]}).then(function(){e.currentTarget.classList.toggle('on',on)}).catch(function(){fmt.textContent=('Linterna no disponible en esta cámara.')})};
+
+  // ---- EXIF GPS dentro del JPEG ----
+  function exifBlob(g){
+    var hasAlt=g.altitud_m!=null,n=hasAlt?6:4,ds=26+2+n*12+4,len=ds+48+(hasAlt?8:0);
+    var b=new ArrayBuffer(len),v=new DataView(b);
+    v.setUint16(0,0x4d4d);v.setUint16(2,42);v.setUint32(4,8);v.setUint16(8,1);
+    v.setUint16(10,0x8825);v.setUint16(12,4);v.setUint32(14,1);v.setUint32(18,26);
+    v.setUint16(26,n);var o=28;
+    function head(t,ty,c){v.setUint16(o,t);v.setUint16(o+2,ty);v.setUint32(o+4,c)}
+    function rat(off,val){val=Math.abs(val);var d=Math.floor(val),m=Math.floor((val-d)*60),s=((val-d)*60-m)*60;
+      v.setUint32(off,d);v.setUint32(off+4,1);v.setUint32(off+8,m);v.setUint32(off+12,1);v.setUint32(off+16,Math.round(s*10000));v.setUint32(off+20,10000)}
+    head(1,2,2);v.setUint8(o+8,g.latitud>=0?78:83);o+=12;
+    head(2,5,3);v.setUint32(o+8,ds);rat(ds,g.latitud);o+=12;
+    head(3,2,2);v.setUint8(o+8,g.longitud>=0?69:87);o+=12;
+    head(4,5,3);v.setUint32(o+8,ds+24);rat(ds+24,g.longitud);o+=12;
+    if(hasAlt){head(5,1,1);v.setUint8(o+8,g.altitud_m<0?1:0);o+=12;
+      head(6,5,1);v.setUint32(o+8,ds+48);v.setUint32(ds+48,Math.round(Math.abs(g.altitud_m)*100));v.setUint32(ds+52,100)}
+    var hd=new Uint8Array(10);hd.set([0xff,0xe1,(len+8)>>8,(len+8)&255,0x45,0x78,0x69,0x66,0,0]);
+    return [hd,b];
+  }
+  function withExif(jpg,g){
+    if(g.latitud==null)return jpg;
+    try{var e=exifBlob(g);return new Blob([jpg.slice(0,2),e[0],e[1],jpg.slice(2)],{type:'image/jpeg'})}catch(x){return jpg}
+  }
+
+  // ---- Guardado ----
+  var NATIVE=!!(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform());
+  if(NATIVE)document.documentElement.classList.add('native');
+  function toDataUrl(b){return new Promise(function(res,rej){var r=new FileReader();r.onload=function(){res(r.result)};r.onerror=rej;r.readAsDataURL(b)})}
+  async function nativeSave(name,blob){
+    var M=Capacitor.Plugins.Media,al=(await M.getAlbums()).albums||[],a=al.find(function(x){return x.name==='GAP Map Camera'});
+    if(!a){await M.createAlbum({name:'GAP Map Camera'});a=((await M.getAlbums()).albums||[]).find(function(x){return x.name==='GAP Map Camera'})}
+    var o={path:await toDataUrl(blob),albumIdentifier:a&&a.identifier,fileName:name.replace(/\.[^.]+$/,'')};
+    if(/\.jpg$/.test(name))await M.savePhoto(o);else await M.saveVideo(o);
+    fmt.textContent='Guardado en la galería (álbum GAP Map Camera): '+name;return true;
+  }
+  async function save(name,blob){
+    if(NATIVE&&/\.(jpg|mp4|webm)$/.test(name)){try{return await nativeSave(name,blob)}catch(e){fmt.textContent='No se pudo guardar en la galería: '+(e.message||e.code||e);return false}}
+    try{
+      if(!downloads&&window.claude&&claude.use)downloads=await claude.use('downloads');
+      if(downloads){await downloads.save({filename:name,data:blob});return true}
+    }catch(e){if(e&&e.code==='declined')return false}
+    try{
+      var f=new File([blob],name,{type:blob.type});
+      if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f]});return true}
+    }catch(e){if(e&&e.name==='AbortError')return false}
+    var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();return true;
+  }
+  function addItem(kind,blob,geo){
+    var url=URL.createObjectURL(blob),el=document.createElement('div');el.className='it';
+    var m=document.createElement(kind==='foto'?'img':'video');m.src=url;if(kind!=='foto')m.controls=true;el.appendChild(m);
+    var g=kind==='foto'?geo:geo.inicio,tx=document.createElement('div');
+    tx.textContent=(kind==='foto'?'Foto':'Video'+(geo.duracion_s?' '+geo.duracion_s+' s':''))+' · '+(g.latitud!=null?g.latitud.toFixed(5)+', '+g.longitud.toFixed(5):'sin GPS');
+    el.appendChild(tx);
+    var ext=kind==='foto'?'jpg':(blob.type.indexOf('mp4')>-1?'mp4':'webm'),base='GAP_'+Date.now();
+    var b=document.createElement('div');b.className='b';
+    var b1=document.createElement('button');b1.textContent='⬇ '+ext.toUpperCase();
+    var b2=document.createElement('button');b2.textContent='⬇ JSON';
+    var jsonBlob=function(){return new Blob([JSON.stringify(Object.assign({tipo:kind},geo),null,2)],{type:'application/json'})};
+    b1.onclick=function(){save(base+'.'+ext,blob)};
+    b2.onclick=function(){save(base+'_geo.json',jsonBlob())};
+    var b3=document.createElement('button');b3.textContent='🗑';b3.style.flex='0 0 auto';
+    b3.onclick=function(){if(b3.dataset.s){URL.revokeObjectURL(url);el.remove()}else{b3.dataset.s=1;b3.textContent='¿Seguro?';setTimeout(function(){delete b3.dataset.s;b3.textContent='🗑'},2500)}};
+    b.appendChild(b1);b.appendChild(b2);b.appendChild(b3);el.appendChild(b);gal.insertBefore(el,gal.firstChild);
+    if($('auto').checked)save(base+'.'+ext,blob);
+  }
+
+  // ---- Foto ----
+  function photo(){
+    var geo=geoObj();
+    var f=$('fl');f.classList.add('on');setTimeout(function(){f.classList.remove('on')},80);if(navigator.vibrate)navigator.vibrate(30);
+    cv.toBlob(function(b){addItem('foto',withExif(b,geo),geo)},'image/jpeg',0.93);
+  }
+  // ---- Video: MP4 H.264+AAC, sin límite, con pausa ----
+  function pickType(){
+    var c=['video/mp4;codecs=avc1.640028,mp4a.40.2','video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm'];
+    return window.MediaRecorder?c.find(function(t){return MediaRecorder.isTypeSupported(t)}):null;
+  }
+  function tick(){
+    var ms=accMs+(paused?0:Date.now()-lastT),s=Math.floor(ms/1000);
+    recEl.textContent=(paused?'⏸ PAUSA ':'● REC ')+pad(Math.floor(s/3600))+':'+pad(Math.floor(s/60)%60)+':'+pad(s%60)+' · '+(size/1048576).toFixed(0)+' MB';
+  }
+  function startRec(){
+    var mt=pickType();if(!mt){fmt.textContent=('Este navegador no permite grabar video.');return}
+    mtype=mt;fmt.textContent=mt.indexOf('mp4')>-1?'Formato: MP4 (H.264 + AAC)':'Este navegador solo graba WebM; conviértelo a MP4 si lo necesitas.';
+    var cs=cv.captureStream(30);stream.getAudioTracks().forEach(function(t){cs.addTrack(t)});
+    chunks=[];size=0;paused=false;accMs=0;lastT=Date.now();recGeo=geoObj();
+    recorder=new MediaRecorder(cs,{mimeType:mt,videoBitsPerSecond:6e6,audioBitsPerSecond:128000});
+    recorder.ondataavailable=function(e){if(e.data.size){chunks.push(e.data);size+=e.data.size}};
+    recorder.onstop=function(){
+      var ms=accMs+(paused?0:Date.now()-lastT);
+      var blob=new Blob(chunks,{type:mt.split(';')[0]});chunks=[];
+      addItem('video',blob,{inicio:recGeo,fin:geoObj(),duracion_s:Math.round(ms/1000)});
+      recorder=null;
+    };
+    recorder.start(1000);
+    bShut.classList.add('on');recEl.style.display='block';bPause.style.display='';bPause.textContent='⏸ Pausa';
+    recTimer=setInterval(tick,500);
+  }
+  bPause.onclick=function(){
+    if(!recorder)return;
+    if(!paused){recorder.pause();accMs+=Date.now()-lastT;paused=true;bPause.textContent='▶ Reanudar'}
+    else{recorder.resume();lastT=Date.now();paused=false;bPause.textContent='⏸ Pausa'}
+    tick();
+  };
+  function stopRec(){
+    if(!paused)accMs+=Date.now()-lastT;paused=true;
+    recorder.stop();clearInterval(recTimer);recEl.style.display='none';bPause.style.display='none';bShut.classList.remove('on');
+  }
+  function countdown(n,cb){
+    if(n<=0){cd.style.display='none';cb();return}
+    cd.style.display='flex';cd.textContent=n;setTimeout(function(){countdown(n-1,cb)},1000);
+  }
+  bShut.onclick=async function(){
+    if(busy)return;
+    if(recorder){stopRec();return}
+    busy=true;
+    var ok=await ensureCam();
+    if(!ok){busy=false;return}
+    var go=function(){busy=false;if(mode==='photo')photo();else startRec()};
+    if(timerS>0)countdown(timerS,go);else go();
+  };
+  var st=document.querySelector('.stage'),pd=0,pz=1;
+  function dist(t){return Math.hypot(t[0].clientX-t[1].clientX,t[0].clientY-t[1].clientY)}
+  st.addEventListener('touchstart',function(e){if(e.touches.length===2){pd=dist(e.touches);pz=parseFloat(zm.value)}},{passive:true});
+  st.addEventListener('touchmove',function(e){if(e.touches.length===2&&pd){var z=Math.min(parseFloat(zm.max),Math.max(parseFloat(zm.min),pz*dist(e.touches)/pd));zm.value=z;zm.oninput()}},{passive:true});
+  st.addEventListener('touchend',function(){pd=0},{passive:true});
+  $('tFull').onclick=function(){try{(document.fullscreenElement?document.exitFullscreen():st.requestFullscreen()).catch(function(){})}catch(e){}};
+  var KEY='gapmc';
+  function saveCfg(){try{localStorage.setItem(KEY,JSON.stringify({n:$('note').value,r:$('res').value,a:$('auto').checked,s:stampOn,t:timerS}))}catch(e){}}
+  try{var c=JSON.parse(localStorage.getItem(KEY)||'null');if(c){$('note').value=c.n||'';$('res').value=c.r||'1080';$('auto').checked=c.a!==false;stampOn=c.s!==false;$('tStamp').classList.toggle('on',stampOn);timerS=c.t||0;$('tTimer').textContent='⏱ '+timerS+'s'}}catch(e){}
+  ['note','res','auto'].forEach(function(i){$(i).addEventListener('change',saveCfg)});
+  $('tStamp').addEventListener('click',saveCfg);$('tTimer').addEventListener('click',saveCfg);
+  document.addEventListener('visibilitychange',function(){
+    if(document.visibilityState==='visible'&&running&&!wake&&navigator.wakeLock)navigator.wakeLock.request('screen').then(function(w){wake=w}).catch(function(){});
+  });
+})();
+</script>
+</body>
+</html>

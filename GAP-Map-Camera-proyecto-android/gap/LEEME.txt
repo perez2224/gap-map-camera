@@ -1,0 +1,16 @@
+GAP Map Camera - proyecto Android (Capacitor)
+
+OPCION A - sin instalar nada (GitHub):
+1. Crea un repositorio nuevo en github.com y sube TODO el contenido de esta carpeta
+   (incluida la carpeta oculta .github).
+2. Entra a la pestaña "Actions" > "Compilar APK" > "Run workflow".
+3. Al terminar (unos 5-10 min) descarga "GAP-Map-Camera-APK" y descomprime: app-debug.apk.
+4. Pasa el APK al celular e instálalo (permite "instalar apps desconocidas").
+
+OPCION B - Android Studio:
+1. npm install
+2. npx cap sync android
+3. npx cap open android  >  Build > Build APK(s)
+
+Notas: las fotos y videos se guardan en la galeria, album "GAP Map Camera".
+Las fotos llevan GPS dentro del archivo (EXIF). Es APK de prueba (debug), no para Play Store.
